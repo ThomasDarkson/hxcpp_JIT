@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-version=23.1.5
+version=23.1.6
 jobs=${JOBS:-2}
 engine=${CONTAINER_ENGINE:-}
 image=${LINUX_BUILD_IMAGE:-quay.io/pypa/manylinux_2_28_x86_64:latest}

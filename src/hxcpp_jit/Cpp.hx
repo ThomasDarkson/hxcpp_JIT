@@ -87,7 +87,7 @@ class Cpp {
 	/**
 		The LLVM version the library `hxcpp_JIT` is actually built against.
 
-		`hxcpp_JIT 0.1.3` uses LLVM `23.1.6`.
+		`hxcpp_JIT 0.1.4` uses LLVM `23.1.6`.
 	**/
 	public static var LLVM_VERSION(default, never):String = Native.llvmVersion().toString();
 
@@ -112,15 +112,37 @@ class Cpp {
 		Every instance is its own session. Functions and variables from one instance are not visible to another.
 
 		@param args Extra clang flags, e.g. `["-std=c++17", "-O2", "-I/my/include"]`. Default standard is `-std=c++20`.
-		@throws CppError If the session could not be created, or `std::string` could not be enabled.
+		@param cachedStartup Optional. Loads `libraries` in order and runs the cached `sources` while the session is created, so `evalCachedFiles` doesn't have to be called afterwards. `sources`, `declarations`, `cacheDirectory`, `maxWorkers` and `compileFirst` are the same as in `evalCachedFiles`. `libraries` is a list of shared library paths and can be empty.
+		@throws CppError If the session could not be created, or `std::string` could not be enabled. With `cachedStartup`, also if a library or file could not be found, or the code failed to compile or run.
 	**/
-	public function new(?args:Array<String>) {
+	public function new(?args:Array<String>, ?cachedStartup:{libraries:Array<String>, sources:Array<String>, declarations:String, cacheDirectory:String, maxWorkers:Int, ?compileFirst:String}) {
 		#if !hxcpp_jit_msvc
         var backend = Native.backend().toString();
         if (backend != "mingw" && backend != "linux")
             throw new CppError("The default backend requires the MinGW DLL on Windows or libhxcpp_JIT.so on Linux. Please rebuild");
 		#end
-		engine = Native.create(ConstCharStar.fromString(args == null ? "" : args.join("\n")));
+		var compilerArgs = args == null ? "" : args.join("\n");
+		if (cachedStartup == null) {
+			engine = Native.create(ConstCharStar.fromString(compilerArgs));
+		} else {
+			var prepared = prepareCachedFiles(cachedStartup.sources, cachedStartup.declarations, cachedStartup.cacheDirectory, cachedStartup.maxWorkers);
+			var libraries:Array<String> = [];
+			if (cachedStartup.libraries == null) throw new CppError("Choose a library list (an empty list is allowed)");
+			for (library in cachedStartup.libraries) {
+				if (!isExistingFile(library)) throw new CppError("Shared library not found: " + library);
+				var path = FileSystem.fullPath(library);
+				if (path.indexOf("\n") != -1) throw new CppError("Library paths cannot contain newlines");
+				libraries.push(path);
+			}
+			var sourceList:String = prepared.sourceList;
+			var interfaceCode:String = prepared.interfaceCode;
+			var directory:String = prepared.directory;
+			var compileFirst:String = cachedStartup.compileFirst;
+			engine = Native.createCached(ConstCharStar.fromString(compilerArgs), ConstCharStar.fromString(libraries.join("\n")),
+				ConstCharStar.fromString(sourceList), ConstCharStar.fromString(interfaceCode),
+				ConstCharStar.fromString(directory), cachedStartup.maxWorkers,
+				compileFirst == null ? null : ConstCharStar.fromString(compileFirst));
+		}
 		if (engine == null)
 			throw new CppError("Failed to create JIT: " + Native.lastError(null).toString());
 	}
@@ -302,6 +324,20 @@ class Cpp {
 	**/
 	public function evalCachedFiles(sources:Array<String>, declarations:String, cacheDirectory:String, maxWorkers:Int = 2, ?compileFirst:String):String {
 		ensureAlive();
+		var prepared = prepareCachedFiles(sources, declarations, cacheDirectory, maxWorkers);
+		var sourceList:String = prepared.sourceList;
+		var interfaceCode:String = prepared.interfaceCode;
+		var directory:String = prepared.directory;
+		var status = compileFirst == null
+			? Native.evalCachedFiles(engine, ConstCharStar.fromString(sourceList), ConstCharStar.fromString(interfaceCode),
+				ConstCharStar.fromString(directory), maxWorkers)
+			: Native.evalCachedFilesWithPriority(engine, ConstCharStar.fromString(sourceList), ConstCharStar.fromString(interfaceCode),
+				ConstCharStar.fromString(directory), maxWorkers, ConstCharStar.fromString(compileFirst));
+		check(status);
+		return Native.cacheStatus(engine).toString();
+	}
+
+	static function prepareCachedFiles(sources:Array<String>, declarations:String, cacheDirectory:String, maxWorkers:Int):{sourceList:String, interfaceCode:String, directory:String} {
 		if (maxWorkers < 1) throw new CppError("Compile worker limit must be at least 1");
 		if (sources == null || sources.length == 0) throw new CppError("Choose at least one C++ source file");
 		if (!isExistingFile(declarations)) throw new CppError("Declarations not found: " + declarations);
@@ -315,14 +351,7 @@ class Cpp {
 		}
 		var interfaceCode = "#include " + haxe.Json.stringify(FileSystem.fullPath(declarations).split("\\").join("/"));
 		var directory = haxe.io.Path.normalize(haxe.io.Path.isAbsolute(cacheDirectory) ? cacheDirectory : haxe.io.Path.join([Sys.getCwd(), cacheDirectory]));
-		var sourceList = paths.join("\n");
-		var status = compileFirst == null
-			? Native.evalCachedFiles(engine, ConstCharStar.fromString(sourceList), ConstCharStar.fromString(interfaceCode),
-				ConstCharStar.fromString(directory), maxWorkers)
-			: Native.evalCachedFilesWithPriority(engine, ConstCharStar.fromString(sourceList), ConstCharStar.fromString(interfaceCode),
-				ConstCharStar.fromString(directory), maxWorkers, ConstCharStar.fromString(compileFirst));
-		check(status);
-		return Native.cacheStatus(engine).toString();
+		return {sourceList: paths.join("\n"), interfaceCode: interfaceCode, directory: directory};
 	}
 
 	/**

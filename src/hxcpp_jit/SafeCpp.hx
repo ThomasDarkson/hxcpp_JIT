@@ -42,8 +42,8 @@ class SafeCpp {
     **/
     public var onError:CppError->Cpp->String->Array<Dynamic>->Void;
 
-    public function new(?args:Array<String>) {
-        cpp = attempt("new", [args], () -> new Cpp(args));
+    public function new(?args:Array<String>, ?cachedStartup:{libraries:Array<String>, sources:Array<String>, declarations:String, cacheDirectory:String, maxWorkers:Int, ?compileFirst:String}) {
+        cpp = attempt("new", [args], () -> new Cpp(args, cachedStartup));
     }
 
     public function eval(source:String, ?isFile:Bool):Void {
@@ -63,6 +63,12 @@ class SafeCpp {
     public function evalCachedFile(source:String, declarations:String, cacheDirectory:String):String {
         return attempt("evalCachedFile", [source, declarations, cacheDirectory], () -> {
             return requireCpp().evalCachedFile(source, declarations, cacheDirectory);
+        });
+    }
+
+    public function evalCachedFiles(sources:Array<String>, declarations:String, cacheDirectory:String, maxWorkers:Int = 2, ?compileFirst:String):String {
+        return attempt("evalCachedFiles", [sources, declarations, cacheDirectory, maxWorkers, compileFirst], () -> {
+            return requireCpp().evalCachedFiles(sources, declarations, cacheDirectory, maxWorkers, compileFirst);
         });
     }
 

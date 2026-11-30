@@ -1,7 +1,5 @@
-build/clang-resources/include/** linguist-vendored
-build-mingw/clang-resources/include/** linguist-vendored
-build-mingw/mingw/include/** linguist-vendored
-build-linux/clang-resources/include/** linguist-vendored
-build-linux/linux/include/** linguist-vendored
+build/** linguist-vendored
+build-mingw/** linguist-vendored
+build-linux/** linguist-vendored
 build-mingw/hxcpp_JIT.dll filter=lfs diff=lfs merge=lfs -text
 build-linux/libhxcpp_JIT.so filter=lfs diff=lfs merge=lfs -text

@@ -1,3 +1,9 @@
+# 0.1.4
+## Additions
+- Added the optional `cachedStartup` argument to `Cpp`'s constructor, which loads libraries and runs cached files while the session is created
+## Changes
+- Libraries, the DLL and cached dependencies are now hashed in chunks instead of being read into memory whole
+
 # 0.1.3
 ## Additions
 - Added `Cpp.evalCachedFiles`, which can compile and cache files simultaneously

@@ -165,8 +165,18 @@ static clang::PartialTranslationUnit& parseCacheInput(JitEngine* e, llvm::String
   return *parsed;
 }
 
+struct AdaptiveStartup {
+  llvm::StringRef sources;
+  std::filesystem::path directory;
+  std::vector<std::string> libraries;
+  std::string identity;
+  std::map<std::string, std::string> bitcode;
+  std::chrono::steady_clock::duration validationTime{};
+};
+
 static int evalCachedFiles(JitEngine* e, llvm::StringRef input, const std::string& declarations,
-                            const std::filesystem::path& directory, int maxWorkers, const char* compileFirst) {
+                            const std::filesystem::path& directory, int maxWorkers, const char* compileFirst,
+                            AdaptiveStartup* startup = nullptr) {
   namespace fs = std::filesystem;
   using Clock = std::chrono::steady_clock;
   const auto cacheStarted = Clock::now();
@@ -202,7 +212,16 @@ static int evalCachedFiles(JitEngine* e, llvm::StringRef input, const std::strin
     auto& entry = batch.back();
     std::string bitcode;
     std::string missReason;
-    if (!identity.empty() && hxcache::load(nullptr, entry.directory, entry.key, bitcode, missReason)) {
+    bool validated = false;
+    if (startup && !identity.empty() && startup->identity == identity && startup->directory == directory) {
+      auto found = startup->bitcode.find(entry.key);
+      if (found != startup->bitcode.end()) {
+        bitcode = std::move(found->second);
+        startup->bitcode.erase(found);
+        validated = true;
+      }
+    }
+    if (validated || (!identity.empty() && hxcache::load(nullptr, entry.directory, entry.key, bitcode, missReason))) {
       auto cached = llvm::parseBitcodeFile(llvm::MemoryBufferRef(bitcode, source),
                                            parsed.TheModule->getContext());
       if (cached) {
@@ -220,6 +239,7 @@ static int evalCachedFiles(JitEngine* e, llvm::StringRef input, const std::strin
     if (!hit) misses.push_back(&entry);
   }
 
+  if (startup) startup->bitcode.clear();
   auto compileQueue = misses;
   const char* priority = compileFirst ? compileFirst : std::getenv("HXCPP_JIT_COMPILE_FIRST");
   const size_t prioritized = priority ? prioritizeCachedFiles(compileQueue, priority) : 0;
@@ -290,7 +310,8 @@ static int evalCachedFiles(JitEngine* e, llvm::StringRef input, const std::strin
       std::to_string(misses.size()) + " source file(s)";
   if (!warning.empty()) e->cacheStatus += "; cache write skipped: " + warning;
   if (!e->objectCache.warning.empty()) e->cacheStatus += "; object cache: " + e->objectCache.warning;
-  e->cacheStatus += "\nJIT timings: cache lookup/IR load " + cachedFilesMilliseconds(compileStarted - cacheStarted) +
+  e->cacheStatus += "\nJIT timings: cache lookup/IR load " + cachedFilesMilliseconds(compileStarted - cacheStarted +
+      (startup ? startup->validationTime : Clock::duration::zero())) +
       ", compile batch " + cachedFilesMilliseconds(compileEnded - compileStarted) +
       " (" + std::to_string(workers) + " workers), IR/cache preparation " +
       cachedFilesMilliseconds(registrationStarted - compileEnded) +

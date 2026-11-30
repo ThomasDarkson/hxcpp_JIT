@@ -25,17 +25,22 @@ public:
   void deactivate() {
     std::lock_guard<std::mutex> lock(mutex);entries.erase(identifier);identifier.clear();
   }
+  static std::unique_ptr<llvm::MemoryBuffer> validatedObject(const std::string& directory, const std::string& key) {
+    auto file=llvm::MemoryBuffer::getFile(directory+"/unit.obj",false);
+    if(!file)return nullptr;
+    auto bytes=(*file)->getBuffer();
+    if(bytes.size()<130 || bytes[64]!='\n' || bytes[129]!='\n' || bytes.substr(65,64)!=key)return nullptr;
+    if(cacheHash(bytes.drop_front(130))!=bytes.take_front(64))return nullptr;
+    return std::move(*file);
+  }
   std::unique_ptr<llvm::MemoryBuffer> getObject(const llvm::Module* module) override {
     std::lock_guard<std::mutex> lock(mutex);
     auto entry=entries.find(module->getModuleIdentifier());if(entry==entries.end())return nullptr;
     if(module->getModuleIdentifier()==identifier)attempted=true;
     const auto& directory=entry->second.directory;const auto& key=entry->second.key;
-    auto file=llvm::MemoryBuffer::getFile(directory+"/unit.obj",false);
+    auto file=validatedObject(directory,key);
     if(!file)return nullptr;
-    auto bytes=(*file)->getBuffer();
-    if(bytes.size()<130 || bytes[64]!='\n' || bytes[129]!='\n' || bytes.substr(65,64)!=key)return nullptr;
-    auto object=bytes.drop_front(130);
-    if(cacheHash(object)!=bytes.take_front(64))return nullptr;
+    auto object=file->getBuffer().drop_front(130);
     if(module->getModuleIdentifier()==identifier)hit=true;
     return llvm::MemoryBuffer::getMemBufferCopy(object,"cached object");
   }

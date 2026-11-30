@@ -2,6 +2,7 @@ LIBRARY hxcpp_JIT
 EXPORTS
   jit_create
   jit_create_args
+  jit_create_cached_args
   jit_destroy
   jit_last_error
   jit_llvm_version

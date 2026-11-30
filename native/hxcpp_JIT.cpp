@@ -583,10 +583,11 @@ static std::filesystem::path cacheLibraryPath() {
 
 #include "compilation_cache.hpp"
 #include "translation_unit_cache.hpp"
+#include "adaptive_startup.hpp"
 
 extern "C" {
 
-JitEngine* jit_create(const char* const* extra_args, int n_args) {
+static JitEngine* createEngine(const char* const* extra_args, int n_args, AdaptiveStartup* startup) {
   std::call_once(g_llvmInit, [] {
     llvm::InitializeNativeTarget();
     llvm::InitializeNativeTargetAsmPrinter();
@@ -746,6 +747,13 @@ JitEngine* jit_create(const char* const* extra_args, int n_args) {
     auto JB = std::make_unique<llvm::orc::LLJITBuilder>();
     JB->setJITTargetMachineBuilder(std::move(*JTMB));
     e->codegenThreads = configuredCodegenThreads();
+    const char* overrideThreads = std::getenv("HXCPP_JIT_CODEGEN_THREADS");
+    if (startup && e->codegenThreads != 0 && (!overrideThreads || !*overrideThreads)) {
+      const auto began = std::chrono::steady_clock::now();
+      const bool complete = validateStartupCache(e.get(), *startup);
+      startup->validationTime = std::chrono::steady_clock::now() - began;
+      e->codegenThreads = hxjit::adaptiveCodegenThreads(e->codegenThreads, complete);
+    }
     if (e->codegenThreads != 0) JB->setNumCompileThreads(e->codegenThreads);
 #ifdef HXCPP_JIT_MINGW
     hxcpp_JIT_configure_mingw_builder(*JB, e->libraries);
@@ -785,6 +793,10 @@ JitEngine* jit_create(const char* const* extra_args, int n_args) {
   return e.release();
 }
 
+JitEngine* jit_create(const char* const* extra_args, int n_args) {
+  return createEngine(extra_args, n_args, nullptr);
+}
+
 static std::vector<std::string> splitLines(const char* s) {
   std::vector<std::string> out;
   if (!s || !*s) return out;
@@ -801,6 +813,35 @@ JitEngine* jit_create_args(const char* args) {
   std::vector<const char*> p;
   for (auto& s : v) p.push_back(s.c_str());
   return jit_create(p.data(), (int)p.size());
+}
+
+JitEngine* jit_create_cached_args(const char* args, const char* libraries, const char* sources,
+    const char* declarations, const char* directory, int max_workers, const char* compile_first) {
+  g_createError.clear();
+  if (!sources || !*sources || !declarations || !directory || !*directory || max_workers < 1) {
+    g_createError = "Invalid cached startup arguments";
+    return nullptr;
+  }
+  try {
+    auto owned = splitLines(args);
+    std::vector<const char*> argv;
+    for (auto& arg : owned) argv.push_back(arg.c_str());
+    AdaptiveStartup startup{sources, std::filesystem::u8path(directory), splitLines(libraries)};
+    auto engine = std::unique_ptr<JitEngine>(createEngine(argv.data(), (int)argv.size(), &startup));
+    if (!engine) return nullptr;
+    for (const auto& library : startup.libraries) {
+      if (jit_load_library(engine.get(), library.c_str())) {
+        g_createError = engine->lastError;
+        return nullptr;
+      }
+    }
+    if (evalCachedFiles(engine.get(), sources, declarations, startup.directory, max_workers, compile_first, &startup)) {
+      g_createError = engine->lastError;
+      return nullptr;
+    }
+    return engine.release();
+  } catch (const std::exception& error) { g_createError = error.what(); return nullptr; }
+  catch (...) { g_createError = "Unknown cached startup failure"; return nullptr; }
 }
 
 JitFn* jit_bind_str(JitEngine* e, const char* name, const char* ret_type, const char* arg_types) {
@@ -840,7 +881,7 @@ int jit_load_library(JitEngine* e, const char* path) {
       if (previous == full) { e->lastError.clear(); return 0; }
     const auto filename = full.u8string();
     const auto history = cacheHash(e->historyKey + "\nload-library\n" + filename +
-        "\n" + cacheHash(hxcache::read(full)));
+        "\n" + hxcache::hashFile(full));
 #ifdef HXCPP_JIT_MINGW
     e->libraries->load(full);
 #else

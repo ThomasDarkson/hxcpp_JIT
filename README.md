@@ -107,7 +107,7 @@ This builds the optional MSVC backend into `build/`. Add `-D hxcpp_jit_msvc` to 
 Run this command to build with a glibc 2.28 baseline using Docker or Podman.
 
 ```bash
-./scripts/build-linux.sh --llvm-version 23.1.6 --jobs 2
+sudo bash scripts/build-linux.sh --llvm-version 23.1.6 --jobs 2
 ```
 
 The Linux script downloads LLVM source and builds the bundle into `build-linux/`. Change `--llvm-version` when updating LLVM. Docker or Podman is needed for this build workflow.
@@ -487,6 +487,31 @@ If a cache can't be written, the sources are still compiled and used, and the me
 - If sources fail to compile, one `CppError` lists the errors of all of them, each starting with its file path. Nothing from that call is saved, so fix the errors and call it again.
 - Create a fresh `Cpp` session when retrying a group, the same as with [cache errors](#cache-errors).
 
+### Cached startup
+`evalCachedFiles` runs after the session exists. To load the libraries and run the cache while the session is created, pass `cachedStartup` as the second argument of the constructor.
+
+```haxe
+var cpp = new Cpp(["-std=c++20", "-O2", "-Icore"], {
+	libraries: ["bin/engine.dll"],
+	sources: ["core/Board.cpp", "core/Plant.cpp", "core/Bridge.cpp"],
+	declarations: "core/Bridge.hpp",
+	cacheDirectory: "cache/game",
+	maxWorkers: 4
+});
+trace(cpp.cacheStatus); // Same message as evalCachedFiles
+```
+
+The libraries are loaded before the sources run, so they are part of the cache the same way as with `loadLibrary` before `evalCachedFiles`.
+
+#### Threads
+The session checks the cache before it starts compiling, and picks how many threads to use for the machine code.
+
+- If every source has a complete cache, it uses a quarter of your hardware threads, and at least `2`.
+- Otherwise it uses all of them.
+
+#### Errors
+A missing library, source or declarations file, a missing `libraries` list, an empty `cacheDirectory` and a `maxWorkers` below `1` throw a `CppError` from the constructor and no session is created.
+
 ### cacheStatus
 `evalCachedFile` returns a readable message about what the cache did, and `cacheStatus` holds the same message for the last call. `evalCachedFiles` has its own message, see [Result](#result).
 
@@ -544,14 +569,6 @@ try {
 	cpp = new Cpp(); // Fresh session
 	cpp.evalCachedFile("core.cpp", "api.hpp", "cache/core"); // Compiles again and fills the cache
 }
-```
-
-### SafeCpp
-`SafeCpp` doesn't wrap `evalCachedFile` yet. Call it on the session in `cpp`, and use `try`/`catch` with it.
-
-```haxe
-var safe = new SafeCpp();
-safe.cpp.evalCachedFile("core.cpp", "api.hpp", "cache/core");
 ```
 
 ## LLVM version

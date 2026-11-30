@@ -13,6 +13,10 @@ enum { JIT_VOID = 0, JIT_INT = 1, JIT_DOUBLE = 2, JIT_PTR = 3, JIT_STRING = 4, J
 
 JitEngine*  jit_create(const char* const* extra_args, int n_args);
 JitEngine*  jit_create_args(const char* args_newline_separated);
+/* Opt-in bootstrap: validate the complete IR/object cache, choose ORC concurrency,
+   load libraries in order and execute cached translation units before returning. */
+JitEngine*  jit_create_cached_args(const char* args, const char* libraries, const char* sources,
+    const char* declarations, const char* directory, int max_workers, const char* compile_first);
 void        jit_destroy(JitEngine* e);
 const char* jit_last_error(JitEngine* e);
 const char* jit_llvm_version(void);

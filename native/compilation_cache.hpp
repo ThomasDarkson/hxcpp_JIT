@@ -10,6 +10,7 @@
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include <fstream>
+#include "file_hash.hpp"
 #include <stdexcept>
 
 namespace hxcache {
@@ -60,7 +61,7 @@ static std::string identity(JitEngine* e, const std::string& code) {
   for (const char* name : {"INCLUDE", "LIB", "PATH", "VCToolsInstallDir", "WindowsSdkDir", "WindowsSDKVersion", "HXCPP_JIT_RESOURCE_DIR", "HXCPP_JIT_MINGW_ROOT"})
     env[name] = std::getenv(name) ? std::getenv(name) : "";
   llvm::json::Object data{{"schema", 1}, {"llvm", LLVM_VERSION_STRING},
-    {"dll", cacheHash(read(cacheLibraryPath()))},
+    {"dll", hashFile(cacheLibraryPath())},
     {"cpu", llvm::sys::getHostCPUName().str()}, {"features", std::move(features)},
     {"args", std::move(args)}, {"environment", std::move(env)},
     {"cwd", fs::current_path().string()}, {"history", e->historyKey}, {"code", code}};
@@ -77,7 +78,7 @@ static llvm::json::Array dependencies(const clang::SourceManager& manager, bool 
     auto real = it->first.getFileEntry().tryGetRealPathName();
     auto name = fs::absolute(fs::u8path((real.empty()?requested:real).str())).lexically_normal().u8string();
     auto digest = cacheHash(buffer->getBuffer());
-    if (cacheHash(read(fs::u8path(name))) != digest) throw std::runtime_error("Input changed during compilation: " + name);
+    if (hashFile(fs::u8path(name)) != digest) throw std::runtime_error("Input changed during compilation: " + name);
     result.push_back(llvm::json::Object{{"path", name}, {"sha256", digest}});
   }
   if (requireFiles && result.empty()) throw std::runtime_error("No file dependencies found");
@@ -100,7 +101,7 @@ static bool load(const clang::SourceManager* manager, const fs::path& directory,
       if (!file) return miss("Invalid cached dependency record");
       auto path = file->getString("path"); auto digest = file->getString("sha256");
       if (!path || !digest) return miss("Cached dependency has no path or digest");
-      if (cacheHash(read(fs::u8path(path->str()))) != *digest) return miss("Cached dependency changed: " + path->str());
+      if (hashFile(fs::u8path(path->str())) != *digest) return miss("Cached dependency changed: " + path->str());
       recorded[path->str()]=digest->str();
     }
     if (manager) for (const auto& value : dependencies(*manager, false)) {
@@ -194,10 +195,16 @@ static int evalCached(JitEngine* e, const std::string& code,
     }
   }
   if (writable) {
-    llvm::SmallVector<char,0> data;llvm::raw_svector_ostream stream(data);
-    llvm::WriteBitcodeToFile(*parsed->TheModule,stream);
+    std::string digest;
+    if (hit) {
+      digest = cacheHash(bitcode);
+    } else {
+      llvm::SmallVector<char,0> data;llvm::raw_svector_ostream stream(data);
+      llvm::WriteBitcodeToFile(*parsed->TheModule,stream);
+      digest = cacheHash(llvm::StringRef(data.data(),data.size()));
+    }
     e->objectCache.activate(directory,parsed->TheModule->getModuleIdentifier(),
-        cacheHash(key + (hit ? cacheHash(bitcode) : cacheHash(llvm::StringRef(data.data(),data.size())))));
+        cacheHash(key + digest));
   }
   if (auto error = e->interp->Execute(*parsed)) {
     e->objectCache.deactivate();
