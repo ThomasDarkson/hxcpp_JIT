@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-version=23.1.6
+version=23.1.7
 jobs=${JOBS:-2}
 engine=${CONTAINER_ENGINE:-}
 image=${LINUX_BUILD_IMAGE:-quay.io/pypa/manylinux_2_28_x86_64:latest}
@@ -11,7 +11,7 @@ while (($#)); do
         --jobs) jobs=${2:?Missing job count}; shift 2 ;;
         --engine) engine=${2:?Missing container engine}; shift 2 ;;
         --image) image=${2:?Missing image}; shift 2 ;;
-        -h|--help) echo 'Usage: scripts/build-linux.sh [--llvm-version 23.1.5] [--jobs 2] [--engine docker|podman] [--image IMAGE]'; exit 0 ;;
+        -h|--help) echo 'Usage: scripts/build-linux.sh [--llvm-version 23.1.7] [--jobs 2]'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -21,7 +21,7 @@ if [[ -z $engine ]]; then
         if command -v "$candidate" >/dev/null; then engine=$candidate; break; fi
     done
 fi
-[[ -n $engine ]] || { echo 'Install Docker or Podman for the glibc 2.28 container build.' >&2; exit 1; }
+[[ -n $engine ]] || { echo 'Docker is required' >&2; exit 1; }
 options=(--rm --platform linux/amd64 --user "$(id -u):$(id -g)")
 if [[ ${engine##*/} == podman ]]; then options+=(--userns=keep-id); fi
 "$engine" run "${options[@]}" -v "$root:/work:Z" -w /work \

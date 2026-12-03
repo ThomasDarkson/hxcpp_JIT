@@ -3,7 +3,7 @@ set -euo pipefail
 export LC_ALL=C
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.."
 [[ $(uname -m) == x86_64 && $(getconf GNU_LIBC_VERSION) == 'glibc 2.28' ]] || {
-    echo 'This build requires x86_64 glibc 2.28. Use scripts/build-linux.sh, or run directly on AlmaLinux 8.' >&2; exit 1;
+    echo 'This build requires x86_64 glibc 2.28+. Use scripts/build-linux.sh, or run directly on AlmaLinux 8.' >&2; exit 1;
 }
 LLVM_VERSION=${LLVM_VERSION:-23.1.5}
 JOBS=${JOBS:-2}
@@ -53,4 +53,4 @@ cp "$native_build/libhxcpp_JIT.stripped.so" build-linux/libhxcpp_JIT.so
 cp -L "$("$CXX" -print-file-name=libgcc_s.so.1)" build-linux/libgcc_s.so.1
 "$python" scripts/linux/package-headers.py build-linux "$resources" "$source_dir"
 "$python" scripts/linux/verify-glibc.py build-linux
-echo 'Build complete: build-linux/ packaged and glibc compatibility verified. glibc is not bundled.'
+echo 'Build complete: build-linux/'
