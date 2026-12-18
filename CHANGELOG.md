@@ -1,3 +1,7 @@
+# 0.1.6
+## Changes
+- Updated LLVM to 23.1.8
+
 # 0.1.5
 ## Changes
 - Updated LLVM to 23.1.7

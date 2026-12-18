@@ -87,7 +87,7 @@ class Cpp {
 	/**
 		The LLVM version the library `hxcpp_JIT` is actually built against.
 
-		`hxcpp_JIT 0.1.4` uses LLVM `23.1.6`.
+		`hxcpp_JIT 0.1.6` uses LLVM `23.1.8`.
 	**/
 	public static var LLVM_VERSION(default, never):String = Native.llvmVersion().toString();
 

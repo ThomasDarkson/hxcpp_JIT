@@ -49,7 +49,7 @@ Add this to `project.xml`.
 - MSVC and the Windows SDK on Windows, or the normal C++ build tools on Linux (For building the Haxe application only)
 - The runtime files for your platform (included with the corresponding hxcpp_JIT backend, see [below](#shipping-the-executable))
 
-To rebuild the native library, you also need [CMake](https://cmake.org/download/), [Ninja](https://github.com/ninja-build/ninja/releases) and LLVM/Clang source. The Linux bundle uses LLVM 23.1.6. The Windows MinGW build also needs an x64 UCRT [LLVM-MinGW toolchain](https://github.com/mstorsjo/llvm-mingw/releases).
+To rebuild the native library, you also need [CMake](https://cmake.org/download/), [Ninja](https://github.com/ninja-build/ninja/releases) and LLVM/Clang source. The Linux bundle uses LLVM 23.1.8. The Windows MinGW build also needs an x64 UCRT [LLVM-MinGW toolchain](https://github.com/mstorsjo/llvm-mingw/releases).
 
 MinGW users do not need build tools installed on their PC. Linux users need system glibc 2.28 or newer. Your Haxe application and its other native libraries must also support the systems you want to run on.
 
@@ -107,7 +107,7 @@ This builds the optional MSVC backend into `build/`. Add `-D hxcpp_jit_msvc` to 
 Run this command to build with a glibc 2.28 baseline using Docker or Podman.
 
 ```bash
-sudo bash scripts/build-linux.sh --llvm-version 23.1.6 --jobs 2
+sudo bash scripts/build-linux.sh --llvm-version 23.1.8 --jobs 2
 ```
 
 The Linux script downloads LLVM source and builds the bundle into `build-linux/`. Change `--llvm-version` when updating LLVM. Docker or Podman is needed for this build workflow.
@@ -575,7 +575,7 @@ try {
 `Cpp.LLVM_VERSION` is the LLVM version that the library was built with.
 
 ```haxe
-trace(Cpp.LLVM_VERSION); // 23.1.6
+trace(Cpp.LLVM_VERSION); // 23.1.8
 ```
 
 ## Errors
